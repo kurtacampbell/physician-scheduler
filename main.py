@@ -140,7 +140,7 @@ def main():
         # Use existing base filename with _next_schedule_period suffix
         next_config_path = f"{config_dir}/{output_base_filename}_next_schedule_period.json"
         print(f"Exporting next period config to {next_config_path}")
-        schedule_exporter.export_next_config(dates, config_path, next_config_path)
+        schedule_exporter.export_next_config(dates, config_path, next_config_path, physicians)
 
 
 if __name__ == "__main__":

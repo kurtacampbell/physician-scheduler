@@ -1,0 +1,21 @@
+# Ignore virtual environments
+.venv
+.venv/
+./.venv
+./.venv/
+**/.venv/**
+*/.venv/**
+venv
+venv/
+./venv
+./venv/
+**/venv/**
+*/venv/**
+
+# Ignore dependency folders
+node_modules/
+__pycache__/
+
+# Ignore environment / system files
+*.pyc
+.DS_Store

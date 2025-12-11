@@ -19,6 +19,9 @@ class Physician:
         blocked_dates (dict): Dictionary mapping dates to blocked assignment types
         assigned_dates (list): List of DateAssignment objects assigned to this physician
         carryover_dates (dict): Dictionary tracking excess assignments from previous schedule
+        median_deviation (dict): Dictionary tracking deviation from median assignments
+            from previous period. Positive values mean more than median (should get fewer
+            this period), negative values mean fewer than median (should get more).
     """
     def __init__(self, name, blocked_dates=None):
         """Initialize a Physician object."""
@@ -33,6 +36,11 @@ class Physician:
         # self.carryover_dates: Dict tracking excess assignments from previous schedule
         # e.g. {"Night": 1} means one extra night shift was assigned last time
         self.carryover_dates = {}
+
+        # self.median_deviation: Dict tracking deviation from median assignments
+        # from previous period. Positive = more than median, Negative = fewer than median
+        # e.g. {"Night": -1} means this physician had 1 fewer night than median last period
+        self.median_deviation = {}
 
     def is_available(self, check_date: date, assignment_type: str = None) -> bool:
         """Check if the physician is available on a given date for a specific assignment type.
@@ -123,4 +131,19 @@ class Physician:
         if assignment_type not in self.carryover_dates:
             return 0
         return self.carryover_dates[assignment_type]
+
+    def get_median_deviation(self, assignment_type):
+        """Get the median deviation for a specific assignment type.
+        
+        Args:
+            assignment_type (str): The type of assignment (e.g., 'Night', 'Weekend')
+            
+        Returns:
+            int: The deviation from median. Positive means had more than median
+                 last period (should get fewer this period), negative means had
+                 fewer (should get more this period). Returns 0 if not specified.
+        """
+        if assignment_type not in self.median_deviation:
+            return 0
+        return self.median_deviation[assignment_type]
     

@@ -90,6 +90,14 @@ class ConfigLoader:
             # Handle carryover dates separately
             if 'carryover_dates' in data:
                 physician.carryover_dates = data.get('carryover_dates', {})
+
+            # Handle median deviation from previous period
+            # Positive = had more than median last period, Negative = had fewer
+            if 'median_deviation' in data:
+                median_dev = data.get('median_deviation', {})
+                # Strip comments from median_deviation
+                physician.median_deviation = {k: v for k, v in median_dev.items() 
+                                              if not k.startswith('_comment')}
            
             physicians.append(physician)
         

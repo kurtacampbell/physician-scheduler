@@ -14,10 +14,13 @@ configuration structure.
 
 from datetime import datetime, timedelta
 import json
-from typing import List
+import math
+from statistics import median
+from typing import List, Dict
 import pandas as pd
 from ics import Calendar, Event
 from models.date_assignment import DateAssignment
+from models.physician import Physician
 
 class ScheduleExporter:
     """A class for exporting physician schedules to various output formats.
@@ -174,14 +177,16 @@ class ScheduleExporter:
         with open(output_path, 'w', encoding='utf-8') as f:
             json.dump(output_data, f, indent=4)
 
-    def export_next_config(self, dates, config_path, output_path):
+    def export_next_config(self, dates, config_path, output_path, physicians: List[Physician] = None):
         """
-        Create next year's config file by updating holiday past assignments.
+        Create next year's config file by updating holiday past assignments and
+        calculating median deviation for Night/Weekend assignments.
         
         Args:
             dates: List of DateAssignment objects
             config_path: Path to the current config file
             output_path: Path where the new config should be saved
+            physicians: List of Physician objects (optional, needed for median deviation)
         """
         # Read current config
         with open(config_path, 'r', encoding='utf-8') as f:
@@ -241,7 +246,84 @@ class ScheduleExporter:
             config['models']['holiday_lp'] = {}
         config['models']['holiday_lp']['holiday_past_assignments'] = holiday_past_assignments
 
+        # Calculate and update median deviation for Night and Weekend assignments
+        if physicians:
+            median_deviations = self._calculate_median_deviations(physicians)
+            self._update_physician_median_deviations(config, median_deviations)
+
         # Write updated config to new file
         with open(output_path, 'w', encoding='utf-8') as f:
             json.dump(config, f, indent=4)
+
+    def _calculate_median_deviations(self, physicians: List[Physician]) -> Dict[str, Dict[str, int]]:
+        """
+        Calculate cumulative median deviation for each physician for Night and Weekend assignments.
+        
+        The cumulative deviation is: previous_deviation (from config) + this_period_deviation
+        
+        For example, if a physician had -1 in the config (owed 1 shift) and this period
+        they were assigned +1 more than median, the result is: -1 + 1 = 0 (neutral).
+        
+        Args:
+            physicians: List of Physician objects with their assignments
+            
+        Returns:
+            Dict mapping physician name to their cumulative deviation by type.
+            Only includes non-zero deviations.
+            e.g. {"Dr. Otis": {"Night": -1, "Weekend": 2}}
+        """
+        median_deviations = {}
+        
+        # Only calculate for Night and Weekend (Holiday uses LP-based balancing)
+        for assignment_type in ["Night", "Weekend"]:
+            # Get assignment counts for all physicians for this type
+            counts = [p.get_assignment_count(assignment_type) for p in physicians]
+            
+            if not counts:
+                continue
+                
+            # Calculate median and floor it to a whole number
+            # This ensures all deviations are clean integers (no 0.5 issues)
+            type_median = math.floor(median(counts))
+            
+            # Calculate each physician's cumulative deviation
+            for physician in physicians:
+                count = physician.get_assignment_count(assignment_type)
+                this_period_deviation = count - type_median  # Always an integer now
+                
+                # Add previous deviation from config to get cumulative deviation
+                previous_deviation = physician.get_median_deviation(assignment_type)
+                cumulative_deviation = previous_deviation + this_period_deviation
+                
+                # Only store non-zero deviations (already an integer, no rounding needed)
+                if cumulative_deviation != 0:
+                    if physician.name not in median_deviations:
+                        median_deviations[physician.name] = {}
+                    median_deviations[physician.name][assignment_type] = cumulative_deviation
+        
+        return median_deviations
+
+    def _update_physician_median_deviations(self, config: dict, 
+                                            median_deviations: Dict[str, Dict[str, int]]) -> None:
+        """
+        Update the physicians section in config with median deviation data.
+        
+        Args:
+            config: The config dictionary to update
+            median_deviations: Dict mapping physician name to their deviations
+        """
+        if 'physicians' not in config:
+            return
+            
+        for physician_name, data in config['physicians'].items():
+            # Skip comment entries
+            if physician_name.startswith('_comment'):
+                continue
+                
+            if physician_name in median_deviations:
+                # Add or update median_deviation for this physician
+                data['median_deviation'] = median_deviations[physician_name]
+            elif 'median_deviation' in data:
+                # Remove median_deviation if physician is now at median (no deviation)
+                del data['median_deviation']
             

@@ -32,7 +32,12 @@ class RoundRobinScheduler(Scheduler):
                     # Calculate availability ratios in one pass
                     for physician in self.physicians:
                         # Calculate physician's target number of assignments for this type remaining in schedule
-                        remaining_target = base_assignments_per_physician - physician.get_carryover_count(self.type) - physician.get_assignment_count(self.type)
+                        # Subtract carryover count (excess from previous period)
+                        # Subtract median deviation (positive deviation = had more than median, so reduce target)
+                        remaining_target = (base_assignments_per_physician 
+                                          - physician.get_carryover_count(self.type) 
+                                          - physician.get_median_deviation(self.type)
+                                          - physician.get_assignment_count(self.type))
                         
                         # Calculate remaining assignable dates in schedule period assignable to this physician
                         remaining_dates = sum(1 for date in unassigned_dates if physician.is_available(date.date, self.type))
@@ -44,7 +49,28 @@ class RoundRobinScheduler(Scheduler):
                         # Calculate availability, ratio of days since last assignment to expected assignment interval
                         # 1 when days since last assignment is equal to expected assignment interval
                         # 0 when days since last assignment is 0
-                        physician.availability = days_since_last / assignment_interval if assignment_interval > 0 else 0
+                        base_availability = days_since_last / assignment_interval if assignment_interval > 0 else 0
+                        
+                        # Calculate boost based on how many owed/excess assignments remain to be corrected
+                        # owed = how many extra this physician should get (negative deviation = positive owed)
+                        initial_deviation = physician.get_median_deviation(self.type)
+                        owed = -initial_deviation  # -(-1) = 1 for someone who was short last period
+                        
+                        # Calculate how many "extra" assignments this physician has received vs neutral fair share
+                        total_assigned = sum(1 for date in self.dates 
+                                           if date.assigned_physician is not None and date.type == self.type)
+                        neutral_fair_share = total_assigned / len(self.physicians)
+                        current_count = physician.get_assignment_count(self.type)
+                        extra_received = current_count - neutral_fair_share
+                        
+                        # remaining_owed = how many more extra they still need
+                        # Once extra_received >= owed, remaining_owed becomes 0 or negative
+                        remaining_owed = owed - extra_received
+                        
+                        # Apply boost proportional to remaining_owed, cap at +/- 1.0
+                        # Boost of 1.0 means they get significant priority
+                        deviation_boost = max(-1.0, min(1.0, remaining_owed)) * 0.75
+                        physician.availability = base_availability + deviation_boost
 
                     # Sort physicians by availability ratio
                     physicians_sorted = sorted(
