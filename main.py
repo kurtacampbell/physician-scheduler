@@ -92,6 +92,9 @@ def main():
     random.shuffle(physicians)
     dates = config_loader.get_dates()
 
+    # Apply preassigned dates from config
+    config_loader.apply_preassigned_dates(dates, physicians)
+
     # Create schedulers
     holiday_utility_matrix = config_loader.get_holiday_utility_matrix()
     holiday_past_assignments = config_loader.get_holiday_past_assignments()

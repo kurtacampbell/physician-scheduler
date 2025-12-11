@@ -9,8 +9,9 @@ class RoundRobinScheduler(Scheduler):
     def assign_dates(self):
         """Assign shifts to physicians while ensuring fairness and accounting for availability."""
 
-        # Calcualte total number of assignments for this type
-        total_assignments = sum(1 for date in self.dates if date.type == self.type)
+        # Calculate total number of assignments for this type (only count included dates)
+        total_assignments = sum(1 for date in self.dates 
+                               if date.type == self.type and date.included)
 
         # Calculate total carryover dates for all physicians for this type
         total_carryover_dates = sum(physician.get_carryover_count(self.type) for physician in self.physicians)
@@ -57,8 +58,11 @@ class RoundRobinScheduler(Scheduler):
                         owed = -initial_deviation  # -(-1) = 1 for someone who was short last period
                         
                         # Calculate how many "extra" assignments this physician has received vs neutral fair share
+                        # Only count included dates for fair share calculation
                         total_assigned = sum(1 for date in self.dates 
-                                           if date.assigned_physician is not None and date.type == self.type)
+                                           if date.assigned_physician is not None 
+                                           and date.type == self.type 
+                                           and date.included)
                         neutral_fair_share = total_assigned / len(self.physicians)
                         current_count = physician.get_assignment_count(self.type)
                         extra_received = current_count - neutral_fair_share

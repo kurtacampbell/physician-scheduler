@@ -362,3 +362,118 @@ class ConfigLoader:
             return current
         except (KeyError, TypeError):
             return default
+
+    def apply_preassigned_dates(self, dates: List[DateAssignment], physicians: List[Physician]) -> None:
+        """
+        Apply preassigned dates from config to the dates and physicians lists.
+        
+        Preassigned dates can either count toward totals or not:
+        - counts_toward_total: true (default) - counts toward physician's assignment total
+        - counts_toward_total: false - affects spacing calculations but doesn't count toward total
+        
+        Args:
+            dates: List of DateAssignment objects to update
+            physicians: List of Physician objects to assign
+        """
+        # #region agent log
+        import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "config_loader.py:apply_preassigned_dates:entry", "message": "Starting apply_preassigned_dates", "data": {"num_dates": len(dates), "num_physicians": len(physicians)}, "hypothesisId": "A", "timestamp": __import__('time').time()}) + '\n')
+        # #endregion
+        dates_data = self.config_data.get('dates', {})
+        preassigned = dates_data.get('preassigned_dates', [])
+        
+        # Filter out comment entries
+        preassigned = [p for p in preassigned if not isinstance(p, str) or not p.startswith('_comment')]
+        preassigned = [p for p in preassigned if isinstance(p, dict) and not any(k.startswith('_comment') and k == list(p.keys())[0] for k in p.keys())]
+        
+        # Create physician lookup by name
+        physician_lookup = {p.name: p for p in physicians}
+        
+        # Create date lookup by (date, type) for quick matching
+        date_lookup = {}
+        for da in dates:
+            key = (da.date, da.type)
+            date_lookup[key] = da
+        
+        for preassign in preassigned:
+            # Skip comment entries
+            if '_comment' in preassign and len(preassign) == 1:
+                continue
+                
+            date_str = preassign.get('date')
+            assign_type = preassign.get('type')
+            physician_name = preassign.get('physician')
+            counts_toward_total = preassign.get('counts_toward_total', True)
+            name = preassign.get('name')
+            
+            if not all([date_str, assign_type, physician_name]):
+                print(f"Warning: Skipping invalid preassigned date entry: {preassign}")
+                continue
+            
+            # Parse the date
+            try:
+                assign_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+            except ValueError:
+                print(f"Warning: Invalid date format in preassigned date: {date_str}")
+                continue
+            
+            # For Weekend type, get the Friday (weekend start)
+            if assign_type == 'Weekend':
+                assign_date = DateAssignment.get_weekend_start(assign_date)
+            
+            # Find the physician
+            physician = physician_lookup.get(physician_name)
+            if not physician:
+                print(f"Warning: Physician not found for preassigned date: {physician_name}")
+                continue
+            
+            # Find the matching date assignment
+            key = (assign_date, assign_type)
+            date_assignment = date_lookup.get(key)
+            
+            if not date_assignment:
+                # Date assignment doesn't exist yet
+                # For Holidays: only preassign if the holiday exists in the holidays list
+                # Don't auto-create holidays that aren't defined - they should be in the config
+                if assign_type == 'Holiday':
+                    # #region agent log
+                    import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "config_loader.py:apply_preassigned_dates:holiday_not_found", "message": "Preassigned holiday not in dates list - skipping", "data": {"date": str(assign_date), "name": name, "physician": physician_name}, "hypothesisId": "F", "runId": "post-fix-2", "timestamp": __import__('time').time()}) + '\n')
+                    # #endregion
+                    print(f"Warning: Preassigned holiday {assign_date} ({name}) not found in holidays list - skipping")
+                    continue
+                
+                # For Night/Weekend: create if doesn't exist (for carryover dates outside assignment range)
+                if assign_type == 'Night':
+                    start_dt = datetime.combine(assign_date, datetime.strptime('17:00', '%H:%M').time())
+                    end_dt = datetime.combine(assign_date + timedelta(days=1), datetime.strptime('08:00', '%H:%M').time())
+                elif assign_type == 'Weekend':
+                    start_dt = datetime.combine(assign_date, datetime.strptime('17:00', '%H:%M').time())
+                    end_dt = datetime.combine(assign_date + timedelta(days=3), datetime.strptime('08:00', '%H:%M').time())
+                else:
+                    print(f"Warning: Unknown assignment type: {assign_type}")
+                    continue
+                
+                date_assignment = DateAssignment(assign_date, assign_type, name=name,
+                                                start_datetime=start_dt, end_datetime=end_dt)
+                dates.append(date_assignment)
+                date_lookup[key] = date_assignment
+            
+            # Assign the physician to this date
+            date_assignment.assign_physician(physician)
+            if name:
+                date_assignment.name = name
+            
+            # Set whether this counts toward totals
+            date_assignment.included = counts_toward_total
+            
+            # Add to physician's assigned dates
+            physician.assign_date(date_assignment)
+            
+            # #region agent log
+            import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "config_loader.py:apply_preassigned_dates:assigned", "message": "Preassigned date applied", "data": {"date": str(assign_date), "type": assign_type, "physician": physician_name, "counts": counts_toward_total, "date_id": id(date_assignment)}, "hypothesisId": "A,D", "timestamp": __import__('time').time()}) + '\n')
+            # #endregion
+            
+            print(f"Preassigned: {assign_date} ({assign_type}) -> {physician_name} "
+                  f"[counts={'Yes' if counts_toward_total else 'No'}]")
+        
+        # Re-sort dates after adding any new ones
+        dates.sort(key=lambda x: x.date)

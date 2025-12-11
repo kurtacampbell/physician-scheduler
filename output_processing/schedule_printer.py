@@ -170,6 +170,9 @@ class SchedulePrinter:
         holiday_assignments = [date for physician in physicians
                              for date in physician.assigned_dates
                              if date.type == "Holiday"]
+        # #region agent log
+        import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "schedule_printer.py:print_holiday_assignments", "message": "Holiday assignments collected", "data": {"count": len(holiday_assignments), "assignments": [{"date": str(h.date), "name": h.name, "physician": h.assigned_physician.name if h.assigned_physician else None, "id": id(h)} for h in holiday_assignments]}, "hypothesisId": "C,E", "timestamp": __import__('time').time()}) + '\n')
+        # #endregion
         holiday_assignments.sort(key=lambda x: x.date)
 
         print("\nHoliday Assignments:")

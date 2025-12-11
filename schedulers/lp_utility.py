@@ -15,7 +15,13 @@ class LPUtility(Scheduler):
 
     def assign_dates(self, verbose=False):
         try:
-            assignable_dates = [date for date in self.dates if date.type == self.assignment_type]
+            # Only include dates that are not already assigned (skip preassigned dates)
+            assignable_dates = [date for date in self.dates 
+                               if date.type == self.assignment_type 
+                               and date.assigned_physician is None]
+            # #region agent log
+            import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "lp_utility.py:assign_dates:entry", "message": "LP scheduler assignable dates", "data": {"count": len(assignable_dates), "dates": [{"date": str(d.date), "name": d.name, "already_assigned": d.assigned_physician.name if d.assigned_physician else None} for d in assignable_dates], "runId": "post-fix"}, "hypothesisId": "B", "timestamp": __import__('time').time()}) + '\n')
+            # #endregion
             if not assignable_dates:
                 return
                 
@@ -137,6 +143,10 @@ class LPUtility(Scheduler):
                 for d in assignable_dates:
                     for p in self.physicians:
                         if value(x[p.name, d.date]) == 1:
+                            # #region agent log
+                            prev_physician = d.assigned_physician.name if d.assigned_physician else None
+                            import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "lp_utility.py:assign_dates:assigning", "message": "LP assigning physician", "data": {"date": str(d.date), "name": d.name, "new_physician": p.name, "prev_physician": prev_physician, "overwriting": prev_physician is not None}, "hypothesisId": "B", "timestamp": __import__('time').time()}) + '\n')
+                            # #endregion
                             d.assign_physician(p)
                             d.set_debug_string(self._make_debug_string(d, self.physicians, physician_utilities))
                             p.assign_date(d)

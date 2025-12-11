@@ -123,9 +123,18 @@ class Physician:
         return sum(1 for d in dates if last_assignment < d.get_date() <= current_date.get_date())
 
     def get_assignment_count(self, assignment_type=None):
+        """Get count of assignments, only counting those where included=True.
+        
+        Args:
+            assignment_type: Optional type filter (Night, Weekend, Holiday)
+            
+        Returns:
+            int: Number of included assignments of the specified type
+        """
         if assignment_type is None:
-            return len(self.assigned_dates)
-        return sum(1 for assignment in self.assigned_dates if assignment.type == assignment_type)
+            return sum(1 for a in self.assigned_dates if a.included)
+        return sum(1 for a in self.assigned_dates 
+                   if a.type == assignment_type and a.included)
 
     def get_carryover_count(self, assignment_type):
         if assignment_type not in self.carryover_dates:
