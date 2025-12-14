@@ -19,17 +19,16 @@ class LPUtility(Scheduler):
             assignable_dates = [date for date in self.dates 
                                if date.type == self.assignment_type 
                                and date.assigned_physician is None]
-            # #region agent log
-            import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "lp_utility.py:assign_dates:entry", "message": "LP scheduler assignable dates", "data": {"count": len(assignable_dates), "dates": [{"date": str(d.date), "name": d.name, "already_assigned": d.assigned_physician.name if d.assigned_physician else None} for d in assignable_dates], "runId": "post-fix"}, "hypothesisId": "B", "timestamp": __import__('time').time()}) + '\n')
-            # #endregion
             if not assignable_dates:
                 return
                 
             start_date = assignable_dates[0].date
             end_date = assignable_dates[-1].date
 
-            print("--------------------------------")
-            print(f"LP Scheduler:Attempting to schedule dates from {start_date} to {end_date}, total dates: {len(assignable_dates)}")
+            print("\n" + "=" * 60)
+            print("LP SCHEDULER - HOLIDAY ASSIGNMENTS")
+            print("=" * 60)
+            print(f"Scheduling dates from {start_date} to {end_date}, total dates: {len(assignable_dates)}")
             print(f"Total Physicians: {len(self.physicians)}")
  
             # calculate physician_utilities from utility_matrix and past_assignments
@@ -41,22 +40,58 @@ class LPUtility(Scheduler):
             # Get holiday names instead of dates for headers
             holidays = [d.name for d in assignable_dates]
             
-            # Calculate column widths (max of header or physician name lengths)
+            # Calculate column widths - use compact fixed width for holidays
             physician_width = max(len(p.name) for p in self.physicians)
-            holiday_widths = [max(len(holiday), 4) for holiday in holidays]  # min width of 4 for utility values
+            col_width = 12  # Fixed compact width for holiday columns
             
-            # Print header row
-            print(f"{'Physician':<{physician_width}}", end="  ")
-            for holiday, width in zip(holidays, holiday_widths):
-                print(f"{holiday:<{width}}", end="  ")
-            print()
+            # Split holiday names into multiple lines
+            def wrap_text(text, width):
+                """Split text into lines of max width, breaking on spaces."""
+                words = text.split()
+                lines = []
+                current_line = []
+                current_len = 0
+                for word in words:
+                    if current_len + len(word) + (1 if current_line else 0) <= width:
+                        current_line.append(word)
+                        current_len += len(word) + (1 if len(current_line) > 1 else 0)
+                    else:
+                        if current_line:
+                            lines.append(' '.join(current_line))
+                        current_line = [word]
+                        current_len = len(word)
+                if current_line:
+                    lines.append(' '.join(current_line))
+                return lines if lines else ['']
+            
+            # Wrap all holiday names and find max header height
+            wrapped_headers = [wrap_text(h, col_width) for h in holidays]
+            max_header_lines = max(len(wh) for wh in wrapped_headers)
+            
+            # Pad wrapped headers to same height (top-align by padding at bottom)
+            for wh in wrapped_headers:
+                while len(wh) < max_header_lines:
+                    wh.insert(0, '')  # Pad at top for bottom-align effect
+            
+            # Print multi-line header
+            for line_idx in range(max_header_lines):
+                if line_idx == max_header_lines - 1:
+                    print(f"{'Physician':<{physician_width}}", end="  ")
+                else:
+                    print(f"{'':<{physician_width}}", end="  ")
+                for wh in wrapped_headers:
+                    print(f"{wh[line_idx]:<{col_width}}", end="  ")
+                print()
+            
+            # Print separator
+            print("-" * (physician_width + 2 + (col_width + 2) * len(holidays)))
             
             # Print each physician's utilities
             for p in self.physicians:
                 print(f"{p.name:<{physician_width}}", end="  ")
-                for d, width in zip(assignable_dates, holiday_widths):
+                for d in assignable_dates:
                     utility = physician_utilities[p.name, d.date]
-                    print(f"{utility:<{width}}", end="  ")
+                    print(f"{utility:<{col_width}}", end="  ")
                 print()
             
 
@@ -138,23 +173,15 @@ class LPUtility(Scheduler):
             
             # Apply the solution
             if LpStatus[prob.status] == 'Optimal':
-                print()
-                print("LP Scheduler: Optimal solution found")
+                print("\nOptimal solution found")
                 for d in assignable_dates:
                     for p in self.physicians:
                         if value(x[p.name, d.date]) == 1:
-                            # #region agent log
-                            prev_physician = d.assigned_physician.name if d.assigned_physician else None
-                            import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "lp_utility.py:assign_dates:assigning", "message": "LP assigning physician", "data": {"date": str(d.date), "name": d.name, "new_physician": p.name, "prev_physician": prev_physician, "overwriting": prev_physician is not None}, "hypothesisId": "B", "timestamp": __import__('time').time()}) + '\n')
-                            # #endregion
                             d.assign_physician(p)
                             d.set_debug_string(self._make_debug_string(d, self.physicians, physician_utilities))
                             p.assign_date(d)
             else:
                 raise ValueError("No optimal solution found")
-
-            print()
-            print("--------------------------------")
 
         except ValueError:
             print(f"\nFailed to find solution for period starting: {start_date}")

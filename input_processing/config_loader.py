@@ -375,15 +375,12 @@ class ConfigLoader:
             dates: List of DateAssignment objects to update
             physicians: List of Physician objects to assign
         """
-        # #region agent log
-        import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "config_loader.py:apply_preassigned_dates:entry", "message": "Starting apply_preassigned_dates", "data": {"num_dates": len(dates), "num_physicians": len(physicians)}, "hypothesisId": "A", "timestamp": __import__('time').time()}) + '\n')
-        # #endregion
         dates_data = self.config_data.get('dates', {})
         preassigned = dates_data.get('preassigned_dates', [])
         
-        # Filter out comment entries
+        # Filter out comment entries (strings or dicts with only a comment key)
         preassigned = [p for p in preassigned if not isinstance(p, str) or not p.startswith('_comment')]
-        preassigned = [p for p in preassigned if isinstance(p, dict) and not any(k.startswith('_comment') and k == list(p.keys())[0] for k in p.keys())]
+        preassigned = [p for p in preassigned if isinstance(p, dict) and not (len(p) == 1 and list(p.keys())[0].startswith('_comment'))]
         
         # Create physician lookup by name
         physician_lookup = {p.name: p for p in physicians}
@@ -435,9 +432,6 @@ class ConfigLoader:
                 # For Holidays: only preassign if the holiday exists in the holidays list
                 # Don't auto-create holidays that aren't defined - they should be in the config
                 if assign_type == 'Holiday':
-                    # #region agent log
-                    import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "config_loader.py:apply_preassigned_dates:holiday_not_found", "message": "Preassigned holiday not in dates list - skipping", "data": {"date": str(assign_date), "name": name, "physician": physician_name}, "hypothesisId": "F", "runId": "post-fix-2", "timestamp": __import__('time').time()}) + '\n')
-                    # #endregion
                     print(f"Warning: Preassigned holiday {assign_date} ({name}) not found in holidays list - skipping")
                     continue
                 
@@ -467,10 +461,6 @@ class ConfigLoader:
             
             # Add to physician's assigned dates
             physician.assign_date(date_assignment)
-            
-            # #region agent log
-            import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "config_loader.py:apply_preassigned_dates:assigned", "message": "Preassigned date applied", "data": {"date": str(assign_date), "type": assign_type, "physician": physician_name, "counts": counts_toward_total, "date_id": id(date_assignment)}, "hypothesisId": "A,D", "timestamp": __import__('time').time()}) + '\n')
-            # #endregion
             
             print(f"Preassigned: {assign_date} ({assign_type}) -> {physician_name} "
                   f"[counts={'Yes' if counts_toward_total else 'No'}]")

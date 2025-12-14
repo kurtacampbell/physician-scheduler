@@ -27,8 +27,11 @@ class RoundRobinScheduler(Scheduler):
                     # this date is not assigned to a physician yet
                     assigned = False
 
-                    # Get unassigned dates of current type
-                    unassigned_dates = [date for date in self.dates if date.assigned_physician is None and date.type == self.type]
+                    # Get unassigned dates of current type (only included dates for fairness calculation)
+                    unassigned_dates = [date for date in self.dates 
+                                       if date.assigned_physician is None 
+                                       and date.type == self.type 
+                                       and date.included]
                     
                     # Calculate availability ratios in one pass
                     for physician in self.physicians:

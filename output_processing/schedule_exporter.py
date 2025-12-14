@@ -46,6 +46,9 @@ class ScheduleExporter:
         Args:
             date_assignments (List[DateAssignment]): List of all date assignments
         """
+        # Filter to only include dates where included=True
+        date_assignments = [d for d in date_assignments if d.included]
+        
         # Construct output path using base filename
         output_path = f"{self.config_dir}/{self.output_base_filename}.xlsx"
 
@@ -92,6 +95,9 @@ class ScheduleExporter:
         Args:
             date_assignments (List[DateAssignment]): List of all date assignments
         """
+        # Filter to only include dates where included=True
+        date_assignments = [d for d in date_assignments if d.included]
+        
         # Create a calendar object
         calendar = Calendar()
 
@@ -144,6 +150,9 @@ class ScheduleExporter:
         Args:
             date_assignments (List[DateAssignment]): List of all date assignments
         """
+        # Filter to only include dates where included=True
+        date_assignments = [d for d in date_assignments if d.included]
+        
         output_path = f"{self.config_dir}/{self.output_base_filename}_assignments.json"
 
         # Format the data for export

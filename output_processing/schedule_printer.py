@@ -95,15 +95,17 @@ class SchedulePrinter:
 
         # Print results
         if back_to_back:
-            print("\nBack-to-back Assignments:")
-            print("-------------------------------")
+            print("\n" + "=" * 60)
+            print("BACK-TO-BACK ASSIGNMENTS")
+            print("=" * 60)
             for entry in back_to_back:
                 print(f"Physician: {entry['physician']}")
                 print(f"Dates: {entry['first_date']} -> {entry['second_date']}")
                 print(f"Types: {entry['types']}")
-                print("-------------------------------")
+                print("-" * 40)
 
-            print(f"\nBack-to-back Assignments Found: {len(back_to_back)}")
+            print(f"Total Back-to-back Assignments: {len(back_to_back)}")
+            print("=" * 60)
 
     @staticmethod
     def print_adjacent_assignments_between_physicians(
@@ -170,16 +172,22 @@ class SchedulePrinter:
         holiday_assignments = [date for physician in physicians
                              for date in physician.assigned_dates
                              if date.type == "Holiday"]
-        # #region agent log
-        import json as _json; open('/Users/kurtcampbell/Documents/code/call_schedule_v2/.cursor/debug.log', 'a').write(_json.dumps({"location": "schedule_printer.py:print_holiday_assignments", "message": "Holiday assignments collected", "data": {"count": len(holiday_assignments), "assignments": [{"date": str(h.date), "name": h.name, "physician": h.assigned_physician.name if h.assigned_physician else None, "id": id(h)} for h in holiday_assignments]}, "hypothesisId": "C,E", "timestamp": __import__('time').time()}) + '\n')
-        # #endregion
         holiday_assignments.sort(key=lambda x: x.date)
 
-        print("\nHoliday Assignments:")
-        print("-------------------------------")
+        # Column widths
+        name_width = 30
+        date_width = 12
+        physician_width = 20
+        total_width = 60
+
+        print("\n" + "=" * total_width)
+        print("HOLIDAY ASSIGNMENTS")
+        print("=" * total_width)
+        print(f"{'Holiday':<{name_width}}  {'Date':<{date_width}}  {'Physician':<{physician_width}}")
+        print("-" * total_width)
         for holiday in holiday_assignments:
-            print(f"{holiday.name} ({holiday.date}): {holiday.assigned_physician.name}")
-        print("-------------------------------")
+            print(f"{holiday.name:<{name_width}}  {str(holiday.date):<{date_width}}  {holiday.assigned_physician.name:<{physician_width}}")
+        print("=" * total_width)
 
     @staticmethod
     def print_assignment_statistics(dates: List[DateAssignment]) -> None:
@@ -191,6 +199,9 @@ class SchedulePrinter:
         """
         # Initialize statistics dictionary
         stats = {}
+        
+        # Filter to only count dates where included=True
+        dates = [d for d in dates if d.included]
 
         # Count assignments for each physician
         for date in dates:
@@ -218,8 +229,10 @@ class SchedulePrinter:
         assignment_types = sorted(assignment_types)
 
         # Print header
-        print("\nAssignment Statistics:")
-        print("-" * (20 + 12 * (len(assignment_types) + 1)))  # +1 for Total column
+        table_width = 20 + 12 * (len(assignment_types) + 1)  # +1 for Total column
+        print("\n" + "=" * 60)
+        print("ASSIGNMENT STATISTICS")
+        print("=" * 60)
 
         # Print column headers
         header = "Physician".ljust(20)
@@ -227,15 +240,28 @@ class SchedulePrinter:
             header += type_name.center(12)
         header += "Total".center(12)
         print(header)
-        print("-" * (20 + 12 * (len(assignment_types) + 1)))
+        print("-" * table_width)
 
-        # Print each physician's stats
+        # Print each physician's stats and calculate totals
+        totals = {t: 0 for t in assignment_types}
+        totals["Total"] = 0
+        
         for physician in sorted(stats.keys()):
             row = physician.ljust(20)
             for assignment_type in assignment_types:
                 count = stats[physician].get(assignment_type, 0)
                 row += str(count).center(12)
+                totals[assignment_type] += count
             row += str(stats[physician]["Total"]).center(12)
+            totals["Total"] += stats[physician]["Total"]
             print(row)
 
-        print("-" * (20 + 12 * (len(assignment_types) + 1)))
+        print("-" * table_width)
+        
+        # Print totals row
+        totals_row = "Total".ljust(20)
+        for assignment_type in assignment_types:
+            totals_row += str(totals[assignment_type]).center(12)
+        totals_row += str(totals["Total"]).center(12)
+        print(totals_row)
+        print("=" * 60)

@@ -26,6 +26,7 @@ from schedulers.lp_utility import LPUtility
 from input_processing.config_loader import ConfigLoader
 from output_processing.schedule_printer import SchedulePrinter
 from output_processing.schedule_exporter import ScheduleExporter
+from validation.schedule_validator import ScheduleValidator
 
 def load_config(config_path):
     """Load and parse the configuration file.
@@ -86,7 +87,6 @@ def main():
 
     # Load data
     physicians = config_loader.get_physicians()
-    print(f"Loaded physicians: {physicians}")
     if not physicians:
         raise ValueError("No physicians loaded from config file")
     random.shuffle(physicians)
@@ -144,6 +144,15 @@ def main():
         next_config_path = f"{config_dir}/{output_base_filename}_next_schedule_period.json"
         print(f"Exporting next period config to {next_config_path}")
         schedule_exporter.export_next_config(dates, config_path, next_config_path, physicians)
+
+    # Run validation after all assignments and exports are complete
+    next_config_for_validation = None
+    if output_options.get('output_next_period_config'):
+        next_config_for_validation = f"{config_dir}/{output_base_filename}_next_schedule_period.json"
+    
+    validator = ScheduleValidator(config_path, dates, physicians, next_config_for_validation)
+    validator.run_all_validations()
+    validator.print_report()
 
 
 if __name__ == "__main__":
