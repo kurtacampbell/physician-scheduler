@@ -14,10 +14,9 @@ from models.date_assignment import DateAssignment
 
 
 class SchedulePrinter:
-    def __init__(self, config_dir: str, output_base_filename: str, **kwargs):
+    def __init__(self, config_dir: str, debug: bool = False, **kwargs):
         self.config_dir = config_dir
-        self.output_base_filename = output_base_filename
-        self.debug = kwargs.get('debug', False)
+        self.debug = debug
 
     @staticmethod
     def print_chronological_schedule(physicians: List[Physician]) -> None:

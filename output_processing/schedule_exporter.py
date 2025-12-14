@@ -26,31 +26,55 @@ class ScheduleExporter:
     """A class for exporting physician schedules to various output formats.
 
     This class handles exporting schedule data to Excel files, JSON files, Google Calendar 
-    import files, and next period configuration files based on the output options specified 
-    in the config.
+    import files, and next period configuration files. Each export method accepts an explicit
+    output path, allowing flexible output file naming.
 
     Attributes:
         config_dir (str): Directory path where config and output files are stored
-        output_base_filename (str): Base filename to use for output files
         debug (bool): Whether to include debug information in exports
     """
-    def __init__(self, config_dir: str, output_base_filename: str, **kwargs):
+    def __init__(self, config_dir: str, debug: bool = False, **kwargs):
         self.config_dir = config_dir
-        self.output_base_filename = output_base_filename
-        self.debug = kwargs.get('debug', False)
+        self.debug = debug
 
-    def export_to_excel(self, date_assignments: List[DateAssignment]) -> None:
+    # Color name to hex mapping for Excel highlighting
+    COLOR_MAP = {
+        'lightblue': 'ADD8E6',
+        'lightred': 'FFCCCB',
+        'lightyellow': 'FFFFE0',
+        'lightgreen': 'D0F0C0',
+        'lightorange': 'FFDAB9',
+        'lightpurple': 'E6E6FA',
+        'lightpink': 'FFB6C1',
+        'lightgray': 'D3D3D3',
+        'yellow': 'FFFF00',
+        'orange': 'FFA500',
+        'red': 'FF0000',
+        'green': '00FF00',
+        'blue': '0000FF',
+        'pink': 'FFC0CB',
+        'purple': '800080',
+        'cyan': '00FFFF',
+        'white': 'FFFFFF',
+    }
+
+    def export_to_excel(self, date_assignments: List[DateAssignment], output_path: str,
+                        highlight_rules: List[Dict] = None) -> None:
         """
-        Export the schedule to an Excel file.
+        Export the schedule to an Excel file with optional cell highlighting.
         
         Args:
             date_assignments (List[DateAssignment]): List of all date assignments
+            output_path (str): Full path to the output Excel file
+            highlight_rules (List[Dict]): Optional list of highlight rules. Each rule is a dict:
+                - {"physician": "Dr. Name", "color": "lightblue"} - highlight rows for physician
+                - {"type": "Weekend", "color": "yellow"} - highlight rows for assignment type
+                Color can be a name (lightblue, yellow, etc.) or hex code (FF0000)
         """
+        from openpyxl.styles import PatternFill
+        
         # Filter to only include dates where included=True
         date_assignments = [d for d in date_assignments if d.included]
-        
-        # Construct output path using base filename
-        output_path = f"{self.config_dir}/{self.output_base_filename}.xlsx"
 
         # Format the data for export
         output_assignments = []
@@ -87,13 +111,58 @@ class ScheduleExporter:
                     df[col].astype(str).apply(len).max(),
                     len(col)
                 ) + 4
-                worksheet.column_dimensions[chr(65 + 1 + idx)].width = max_length 
+                worksheet.column_dimensions[chr(65 + 1 + idx)].width = max_length
+            
+            # Apply highlighting if rules are provided
+            if highlight_rules:
+                self._apply_excel_highlighting(worksheet, df, highlight_rules, PatternFill)
 
-    def export_to_ics(self, date_assignments: List[DateAssignment]) -> None:
+    def _apply_excel_highlighting(self, worksheet, df: pd.DataFrame, 
+                                   highlight_rules: List[Dict], PatternFill) -> None:
+        """
+        Apply cell highlighting to an Excel worksheet based on rules.
+        
+        Only the matching cell is highlighted (e.g., the Physician cell for physician
+        rules, or the Type cell for type rules).
+        
+        Args:
+            worksheet: The openpyxl worksheet object
+            df: The DataFrame that was written to the worksheet
+            highlight_rules: List of highlight rule dictionaries
+            PatternFill: The openpyxl PatternFill class
+        """
+        # Find column indices (accounting for index column A, so +2 for 1-based and index)
+        type_col_idx = list(df.columns).index('Type') + 2
+        physician_col_idx = list(df.columns).index('Physician') + 2
+        
+        # Process each rule
+        for rule in highlight_rules:
+            color_name = rule.get('color', 'yellow')
+            # Convert color name to hex, or use as-is if already hex
+            hex_color = self.COLOR_MAP.get(color_name.lower(), color_name.upper())
+            # Remove # if present
+            hex_color = hex_color.lstrip('#')
+            
+            fill = PatternFill(start_color=hex_color, end_color=hex_color, fill_type='solid')
+            
+            # Iterate through data rows (start at row 2 to skip header)
+            for row_idx, row_data in enumerate(df.itertuples(), start=2):
+                # Check physician match - highlight only the Physician cell
+                if 'physician' in rule:
+                    if row_data.Physician == rule['physician']:
+                        worksheet.cell(row=row_idx, column=physician_col_idx).fill = fill
+                
+                # Check type match - highlight only the Type cell
+                if 'type' in rule:
+                    if row_data.Type == rule['type']:
+                        worksheet.cell(row=row_idx, column=type_col_idx).fill = fill 
+
+    def export_to_ics(self, date_assignments: List[DateAssignment], output_path: str) -> None:
         """Export the schedule to an ICS file.
         
         Args:
             date_assignments (List[DateAssignment]): List of all date assignments
+            output_path (str): Full path to the output ICS file
         """
         # Filter to only include dates where included=True
         date_assignments = [d for d in date_assignments if d.included]
@@ -140,20 +209,18 @@ class ScheduleExporter:
                 calendar.events.add(event)
 
         # Write the calendar to a file
-        output_path = f"{self.config_dir}/{self.output_base_filename}.ics"
         with open(output_path, 'w', encoding='utf-8') as f:
             f.writelines(calendar.serialize_iter())
 
-    def export_to_json(self, date_assignments: List[DateAssignment]) -> None:
+    def export_to_json(self, date_assignments: List[DateAssignment], output_path: str) -> None:
         """Export the schedule to a JSON file.
         
         Args:
             date_assignments (List[DateAssignment]): List of all date assignments
+            output_path (str): Full path to the output JSON file
         """
         # Filter to only include dates where included=True
         date_assignments = [d for d in date_assignments if d.included]
-        
-        output_path = f"{self.config_dir}/{self.output_base_filename}_assignments.json"
 
         # Format the data for export
         output_data = {
@@ -255,10 +322,36 @@ class ScheduleExporter:
             config['models']['holiday_lp'] = {}
         config['models']['holiday_lp']['holiday_past_assignments'] = holiday_past_assignments
 
-        # Calculate and update median deviation for Night and Weekend assignments
+        # Calculate and update fairness tracking data for Night and Weekend assignments
+        # Note on new/removed physicians:
+        # - New physicians added to next period's config will start with zeros (correct behavior)
+        # - Removed physicians will have their tracking data cleaned up automatically
+        # - The scheduler's get_median_deviation() and get_carryover_count() return 0 for missing data
         if physicians:
+            # Median deviation: cumulative deviation from median across periods
+            # This is the primary fairness score that persists across scheduling periods
             median_deviations = self._calculate_median_deviations(physicians)
             self._update_physician_median_deviations(config, median_deviations)
+            
+            # Prior assignment counts: actual counts from this period (for reference/audit trail)
+            # This is informational data - not used by the scheduler directly
+            assignment_counts = self._calculate_assignment_counts(physicians)
+            self._update_physician_assignment_counts(config, assignment_counts)
+            
+            # Carryover dates: excess over fair share for this period
+            # Used by scheduler to adjust target assignments (positive = get fewer next time)
+            carryover_dates = self._calculate_carryover_dates(physicians)
+            self._update_physician_carryover_dates(config, carryover_dates)
+            
+            # Last assignment dates: the actual dates of last assignments for each type
+            # Used by scheduler to calculate days_since_last_assignment for continuity
+            last_assignment_dates = self._calculate_last_assignment_dates(physicians)
+            self._update_physician_last_assignment_dates(config, last_assignment_dates)
+            
+            # Final availability: the availability score at end of scheduling
+            # This captures "who should go next" for each assignment type
+            final_availability = self._calculate_final_availability(physicians)
+            self._update_physician_final_availability(config, final_availability)
 
         # Write updated config to new file
         with open(output_path, 'w', encoding='utf-8') as f:
@@ -335,4 +428,229 @@ class ScheduleExporter:
             elif 'median_deviation' in data:
                 # Remove median_deviation if physician is now at median (no deviation)
                 del data['median_deviation']
+
+    def _calculate_assignment_counts(self, physicians: List[Physician]) -> Dict[str, Dict[str, int]]:
+        """
+        Calculate assignment counts for each physician by assignment type.
+        
+        This stores the actual counts from the current period for reference/audit trail.
+        Only counts assignments where included=True.
+        
+        Args:
+            physicians: List of Physician objects with their assignments
+            
+        Returns:
+            Dict mapping physician name to their assignment counts by type.
+            e.g. {"Dr. Otis": {"Night": 12, "Weekend": 6, "Holiday": 2}}
+        """
+        assignment_counts = {}
+        
+        for physician in physicians:
+            counts = {}
+            for assignment_type in ["Night", "Weekend", "Holiday"]:
+                count = physician.get_assignment_count(assignment_type)
+                if count > 0:
+                    counts[assignment_type] = count
+            
+            if counts:  # Only store if there are any assignments
+                assignment_counts[physician.name] = counts
+        
+        return assignment_counts
+
+    def _update_physician_assignment_counts(self, config: dict, 
+                                            assignment_counts: Dict[str, Dict[str, int]]) -> None:
+        """
+        Update the physicians section in config with prior assignment counts.
+        
+        These counts are stored as 'prior_assignment_counts' to indicate they're
+        from the previous scheduling period (reference data for the next period).
+        
+        Args:
+            config: The config dictionary to update
+            assignment_counts: Dict mapping physician name to their assignment counts
+        """
+        if 'physicians' not in config:
+            return
+            
+        for physician_name, data in config['physicians'].items():
+            # Skip comment entries
+            if physician_name.startswith('_comment'):
+                continue
+                
+            if physician_name in assignment_counts:
+                data['prior_assignment_counts'] = assignment_counts[physician_name]
+            elif 'prior_assignment_counts' in data:
+                # Remove if physician has no assignments (new physician or left)
+                del data['prior_assignment_counts']
+
+    def _calculate_carryover_dates(self, physicians: List[Physician]) -> Dict[str, Dict[str, int]]:
+        """
+        Calculate carryover dates for each physician by assignment type.
+        
+        Carryover represents excess assignments above the fair share that should be
+        balanced in the next period. Positive carryover = had excess = get fewer next time.
+        Negative carryover = had deficit = get more next time.
+        
+        Unlike median_deviation, carryover_dates is calculated fresh each period based on
+        the fair share (total assignments / number of physicians).
+        
+        Args:
+            physicians: List of Physician objects with their assignments
+            
+        Returns:
+            Dict mapping physician name to their carryover by type.
+            Only includes non-zero carryovers.
+            e.g. {"Dr. Otis": {"Night": 1, "Weekend": -1}}
+        """
+        carryover_dates = {}
+        num_physicians = len(physicians)
+        
+        if num_physicians == 0:
+            return carryover_dates
+        
+        # Calculate for Night and Weekend (Holiday uses LP-based balancing)
+        for assignment_type in ["Night", "Weekend"]:
+            # Calculate total assignments and fair share for this type
+            total_assignments = sum(p.get_assignment_count(assignment_type) for p in physicians)
+            fair_share = total_assignments / num_physicians
+            
+            for physician in physicians:
+                count = physician.get_assignment_count(assignment_type)
+                # Calculate excess over fair share (positive = had more than fair share)
+                # Round to nearest integer for clean values
+                excess = round(count - fair_share)
+                
+                if excess != 0:
+                    if physician.name not in carryover_dates:
+                        carryover_dates[physician.name] = {}
+                    carryover_dates[physician.name][assignment_type] = excess
+        
+        return carryover_dates
+
+    def _update_physician_carryover_dates(self, config: dict, 
+                                          carryover_dates: Dict[str, Dict[str, int]]) -> None:
+        """
+        Update the physicians section in config with carryover dates.
+        
+        Args:
+            config: The config dictionary to update
+            carryover_dates: Dict mapping physician name to their carryover by type
+        """
+        if 'physicians' not in config:
+            return
+            
+        for physician_name, data in config['physicians'].items():
+            # Skip comment entries
+            if physician_name.startswith('_comment'):
+                continue
+                
+            if physician_name in carryover_dates:
+                data['carryover_dates'] = carryover_dates[physician_name]
+            elif 'carryover_dates' in data:
+                # Remove if physician is now at fair share (no carryover)
+                del data['carryover_dates']
+
+    def _calculate_last_assignment_dates(self, physicians: List[Physician]) -> Dict[str, Dict[str, str]]:
+        """
+        Calculate the last assignment date for each physician by assignment type.
+        
+        This stores the actual calendar dates of the last assignments, which allows
+        the next scheduling period to calculate days_since_last_assignment for continuity.
+        
+        Args:
+            physicians: List of Physician objects with their assignments
+            
+        Returns:
+            Dict mapping physician name to their last assignment dates by type.
+            Dates are stored as ISO format strings (YYYY-MM-DD).
+            e.g. {"Dr. Otis": {"Night": "2026-01-15", "Weekend": "2026-01-10"}}
+        """
+        last_assignment_dates = {}
+        
+        for physician in physicians:
+            dates_by_type = {}
+            for assignment_type in ["Night", "Weekend", "Holiday"]:
+                last_date = physician.get_last_assignment_date(assignment_type)
+                if last_date is not None:
+                    dates_by_type[assignment_type] = last_date.strftime("%Y-%m-%d")
+            
+            if dates_by_type:
+                last_assignment_dates[physician.name] = dates_by_type
+        
+        return last_assignment_dates
+
+    def _update_physician_last_assignment_dates(self, config: dict, 
+                                                last_assignment_dates: Dict[str, Dict[str, str]]) -> None:
+        """
+        Update the physicians section in config with last assignment dates.
+        
+        Args:
+            config: The config dictionary to update
+            last_assignment_dates: Dict mapping physician name to their last dates by type
+        """
+        if 'physicians' not in config:
+            return
+            
+        for physician_name, data in config['physicians'].items():
+            # Skip comment entries
+            if physician_name.startswith('_comment'):
+                continue
+                
+            if physician_name in last_assignment_dates:
+                data['last_assignment_dates'] = last_assignment_dates[physician_name]
+            elif 'last_assignment_dates' in data:
+                # Remove if physician has no assignments
+                del data['last_assignment_dates']
+
+    def _calculate_final_availability(self, physicians: List[Physician]) -> Dict[str, Dict[str, float]]:
+        """
+        Get the final availability score for each physician.
+        
+        The availability score represents "who should go next" - higher values mean
+        the physician is more due for an assignment. This captures the state at the
+        end of scheduling so the next period can continue seamlessly.
+        
+        Note: The availability attribute is set by the RoundRobinScheduler during
+        scheduling. This method captures whatever value was last set.
+        
+        Args:
+            physicians: List of Physician objects with their final availability scores
+            
+        Returns:
+            Dict mapping physician name to their final availability score.
+            e.g. {"Dr. Otis": {"availability": 1.5}}
+        """
+        final_availability = {}
+        
+        for physician in physicians:
+            # The availability attribute is set by the scheduler
+            if hasattr(physician, 'availability') and physician.availability is not None:
+                final_availability[physician.name] = {
+                    "availability": round(physician.availability, 4)
+                }
+        
+        return final_availability
+
+    def _update_physician_final_availability(self, config: dict, 
+                                             final_availability: Dict[str, Dict[str, float]]) -> None:
+        """
+        Update the physicians section in config with final availability scores.
+        
+        Args:
+            config: The config dictionary to update
+            final_availability: Dict mapping physician name to their availability
+        """
+        if 'physicians' not in config:
+            return
+            
+        for physician_name, data in config['physicians'].items():
+            # Skip comment entries
+            if physician_name.startswith('_comment'):
+                continue
+                
+            if physician_name in final_availability:
+                data['final_availability'] = final_availability[physician_name]
+            elif 'final_availability' in data:
+                # Remove if no availability was calculated
+                del data['final_availability']
             

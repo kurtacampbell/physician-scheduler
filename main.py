@@ -25,7 +25,7 @@ from schedulers.roundrobin_scheduler import RoundRobinScheduler
 from schedulers.lp_utility import LPUtility
 from input_processing.config_loader import ConfigLoader
 from output_processing.schedule_printer import SchedulePrinter
-from output_processing.schedule_exporter import ScheduleExporter
+from output_processing.output_handlers import OutputContext, process_output_options
 from validation.schedule_validator import ScheduleValidator
 
 def load_config(config_path):
@@ -115,40 +115,33 @@ def main():
 
 
 
-    # Initialize SchedulePrinter with keyword arguments
+    # Initialize SchedulePrinter
     config_dir = os.path.dirname(config_path)
-    output_base_filename = os.path.splitext(os.path.basename(config_path))[0]
-    output_options = config_loader.get_config_value("output_options", default={})
-    schedule_printer = SchedulePrinter(config_dir, output_base_filename, **output_options)
+    schedule_printer = SchedulePrinter(config_dir)
 
     # Print statistics
     schedule_printer.print_assignment_statistics(dates)
     schedule_printer.print_holiday_assignments(physicians)
     schedule_printer.print_back_to_back_assignments(dates)
 
-
-    schedule_exporter = ScheduleExporter(config_dir, output_base_filename, **output_options)
-
-    # Process output options
-    if output_options['output_json']:
-        schedule_exporter.export_to_json(dates)
-
-    if output_options['output_google_cal_import']:
-        schedule_exporter.export_to_ics(dates)
-
-    if output_options['output_excel']:
-        schedule_exporter.export_to_excel(dates)
-
-    if output_options['output_next_period_config']:
-        # Use existing base filename with _next_schedule_period suffix
-        next_config_path = f"{config_dir}/{output_base_filename}_next_schedule_period.json"
-        print(f"Exporting next period config to {next_config_path}")
-        schedule_exporter.export_next_config(dates, config_path, next_config_path, physicians)
+    # Process output options using the handler registry
+    output_options = config_loader.get_config_value("output_options", default=[])
+    output_context = OutputContext(
+        config_dir=config_dir,
+        config_path=config_path,
+        dates=dates,
+        physicians=physicians,
+        debug=debug
+    )
+    process_output_options(output_options, output_context)
 
     # Run validation after all assignments and exports are complete
+    # Find the next_period_config output if it exists for validation
     next_config_for_validation = None
-    if output_options.get('output_next_period_config'):
-        next_config_for_validation = f"{config_dir}/{output_base_filename}_next_schedule_period.json"
+    for option in output_options:
+        if option.get("type") == "next_period_config":
+            next_config_for_validation = os.path.join(config_dir, option.get("filename"))
+            break
     
     validator = ScheduleValidator(config_path, dates, physicians, next_config_for_validation)
     validator.run_all_validations()

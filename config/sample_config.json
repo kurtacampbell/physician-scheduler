@@ -7,13 +7,25 @@
         "debug": false
     },
 
-    "output_options": {
-        "comment_output": "These items turn on or off output of various files.",
-        "output_excel": true,
-        "output_json": true,
-        "output_google_cal_import": true,
-        "output_next_period_config": true
-    },
+    "output_options": [
+        {
+            "_comment": "Output options is a list of outputs. Each output has a type and filename.",
+            "type": "assignment_file",
+            "filename": "sample_config.xlsx"
+        },
+        {
+            "type": "json_export",
+            "filename": "sample_config_assignments.json"
+        },
+        {
+            "type": "calendar_export",
+            "filename": "sample_config.ics"
+        },
+        {
+            "type": "next_period_config",
+            "filename": "sample_config_next_schedule_period.json"
+        }
+    ],
 
     "physicians": {
         "_comment_0": "Physician name is the key and the value is a dictionary of attributes.",

@@ -98,6 +98,23 @@ class ConfigLoader:
                 # Strip comments from median_deviation
                 physician.median_deviation = {k: v for k, v in median_dev.items() 
                                               if not k.startswith('_comment')}
+            
+            # Handle last assignment dates from previous period
+            # These are used to calculate days_since_last_assignment for continuity
+            if 'last_assignment_dates' in data:
+                last_dates = data.get('last_assignment_dates', {})
+                # Convert string dates to date objects
+                physician.prior_last_assignment_dates = {
+                    k: datetime.strptime(v, '%Y-%m-%d').date() 
+                    for k, v in last_dates.items() 
+                    if not k.startswith('_comment')
+                }
+            
+            # Handle final availability score from previous period
+            if 'final_availability' in data:
+                final_avail = data.get('final_availability', {})
+                if 'availability' in final_avail:
+                    physician.prior_availability = final_avail['availability']
            
             physicians.append(physician)
         

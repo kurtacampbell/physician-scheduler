@@ -41,6 +41,15 @@ class Physician:
         # from previous period. Positive = more than median, Negative = fewer than median
         # e.g. {"Night": -1} means this physician had 1 fewer night than median last period
         self.median_deviation = {}
+        
+        # self.prior_last_assignment_dates: Dict tracking last assignment dates from 
+        # previous period. Used to calculate days_since_last_assignment for continuity.
+        # e.g. {"Night": date(2026, 1, 15)} means last night was Jan 15, 2026
+        self.prior_last_assignment_dates = {}
+        
+        # self.prior_availability: Float tracking the availability score from the
+        # previous period. Higher = more due for next assignment.
+        self.prior_availability = None
 
     def is_available(self, check_date: date, assignment_type: str = None) -> bool:
         """Check if the physician is available on a given date for a specific assignment type.
@@ -97,13 +106,24 @@ class Physician:
     def get_last_assignment_date(self, assignment_type):
         """Returns the date of the physician's most recent assignment.
         
+        First checks current period assignments, then falls back to prior period's
+        last assignment dates (loaded from config) for continuity across periods.
+        
         Returns:
             datetime.date: The date of the last assignment
             None: If the physician has no assignments of the specified type
         """
+        # First check current period assignments
         matching_assignments = [assignment.date for assignment in self.assigned_dates 
                               if assignment.type == assignment_type]
-        return max(matching_assignments) if matching_assignments else None
+        if matching_assignments:
+            return max(matching_assignments)
+        
+        # Fall back to prior period's last assignment date for continuity
+        if assignment_type in self.prior_last_assignment_dates:
+            return self.prior_last_assignment_dates[assignment_type]
+        
+        return None
 
     def get_days_since_last_assignment(self, dates, current_date, assignment_type):
         """Get the number of days since the physician's last assignment of the specified type.
