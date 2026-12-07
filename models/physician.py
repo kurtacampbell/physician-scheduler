@@ -22,6 +22,8 @@ class Physician:
         median_deviation (dict): Dictionary tracking deviation from median assignments
             from previous period. Positive values mean more than median (should get fewer
             this period), negative values mean fewer than median (should get more).
+        night_allowed_days (list, optional): List of weekday names when night calls are allowed
+            (e.g., ["Monday", "Tuesday"]). If None or empty, no restriction applies.
     """
     def __init__(self, name, blocked_dates=None):
         """Initialize a Physician object."""
@@ -50,6 +52,11 @@ class Physician:
         # self.prior_availability: Float tracking the availability score from the
         # previous period. Higher = more due for next assignment.
         self.prior_availability = None
+        
+        # self.night_allowed_days: List of weekday names when night calls are allowed
+        # e.g. ["Monday", "Tuesday"] means night calls can only be on Mondays or Tuesdays
+        # If None or empty, no restriction (all days allowed)
+        self.night_allowed_days = None
 
     def is_available(self, check_date: date, assignment_type: str = None) -> bool:
         """Check if the physician is available on a given date for a specific assignment type.
@@ -175,4 +182,35 @@ class Physician:
         if assignment_type not in self.median_deviation:
             return 0
         return self.median_deviation[assignment_type]
+    
+    def is_night_allowed_on_day(self, check_date: date) -> bool:
+        """Check if night calls are allowed on a specific day of the week.
+        
+        Args:
+            check_date (date): The date to check
+            
+        Returns:
+            bool: True if night calls are allowed on this day (or no restriction),
+                 False if the day is not in the allowed list
+        """
+        # If no restriction is set, allow all days
+        if self.night_allowed_days is None or len(self.night_allowed_days) == 0:
+            return True
+        
+        # Map weekday number (0=Monday, 1=Tuesday, etc.) to day name
+        weekday_map = {
+            0: "Monday",
+            1: "Tuesday",
+            2: "Wednesday",
+            3: "Thursday",
+            4: "Friday",
+            5: "Saturday",
+            6: "Sunday"
+        }
+        
+        weekday_num = check_date.weekday()
+        day_name = weekday_map[weekday_num]
+        
+        # Check if this day is in the allowed list
+        return day_name in self.night_allowed_days
     

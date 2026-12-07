@@ -90,6 +90,10 @@ class RoundRobinScheduler(Scheduler):
                     for physician in physicians_sorted:
                         if not physician.is_available(self.dates[i].date, self.type):
                             continue  # skip this physician if they are not available
+                        
+                        # Check night day restrictions (only for Night assignments)
+                        if self.type == "Night" and not physician.is_night_allowed_on_day(self.dates[i].date):
+                            continue  # skip this physician if night calls not allowed on this day
 
                         available = True
                         for constraint in self.constraints: # loop through all constraints to see if we can assign to this physician.

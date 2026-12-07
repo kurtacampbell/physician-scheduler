@@ -157,6 +157,170 @@ class ScheduleExporter:
                     if row_data.Type == rule['type']:
                         worksheet.cell(row=row_idx, column=type_col_idx).fill = fill 
 
+    def export_to_excel_diff(self, date_assignments: List[DateAssignment], output_path: str,
+                              comparison_path: str, add_diff_column: bool = True,
+                              highlight_rules: List[Dict] = None) -> None:
+        """
+        Export a diff between current schedule and a comparison file.
+        
+        Creates an Excel file with columns from the current schedule plus:
+        - Physician_Baseline: The physician from the comparison file
+        - Diff (optional): TRUE if assignments match, FALSE if different
+        
+        Uses outer join logic so all dates from both files are included.
+        
+        Args:
+            date_assignments: List of current DateAssignment objects
+            output_path: Full path to the output Excel file
+            comparison_path: Full path to the comparison Excel file
+            add_diff_column: If True, add a Diff column showing matches
+            highlight_rules: Optional list of highlight rules
+        """
+        from openpyxl.styles import PatternFill
+        import os
+        
+        # Filter to only include dates where included=True
+        date_assignments = [d for d in date_assignments if d.included]
+
+        # Format current assignments as DataFrame
+        current_data = []
+        for assignment in date_assignments:
+            current_data.append({
+                'Date': assignment.date.strftime('%Y-%m-%d'),
+                'Type': assignment.type,
+                'Day': assignment.date.strftime("%A"),
+                'Physician': assignment.assigned_physician.name 
+                    if assignment.assigned_physician else None,
+                'Note': assignment.name if hasattr(assignment, 'name') else None,
+            })
+        
+        df_current = pd.DataFrame(current_data)
+        
+        # Read comparison file
+        if not os.path.exists(comparison_path):
+            print(f"Warning: Comparison file not found: {comparison_path}")
+            print("Exporting current schedule without comparison.")
+            df_comparison = pd.DataFrame(columns=['Date', 'Type', 'Physician'])
+        else:
+            df_comparison = pd.read_excel(comparison_path, sheet_name='Complete Schedule')
+            # Ensure Date column is string for consistent merging
+            df_comparison['Date'] = df_comparison['Date'].astype(str)
+        
+        # Rename comparison Physician column
+        df_comparison = df_comparison[['Date', 'Type', 'Physician']].rename(
+            columns={'Physician': 'Physician_Baseline'}
+        )
+        
+        # Outer join on Date and Type
+        df_merged = pd.merge(
+            df_current, 
+            df_comparison, 
+            on=['Date', 'Type'], 
+            how='outer'
+        )
+        
+        # Sort by date
+        df_merged = df_merged.sort_values('Date').reset_index(drop=True)
+        
+        # Fill missing Day values for rows that came from comparison only
+        df_merged['Day'] = df_merged.apply(
+            lambda row: pd.to_datetime(row['Date']).strftime('%A') if pd.isna(row['Day']) else row['Day'],
+            axis=1
+        )
+        
+        # Add diff column if requested
+        if add_diff_column:
+            df_merged['Diff'] = df_merged.apply(
+                lambda row: row['Physician'] == row['Physician_Baseline'], 
+                axis=1
+            )
+        
+        # Reorder columns for better readability
+        column_order = ['Date', 'Type', 'Day', 'Physician', 'Physician_Baseline']
+        if add_diff_column:
+            column_order.append('Diff')
+        if 'Note' in df_merged.columns:
+            column_order.append('Note')
+        df_merged = df_merged[[c for c in column_order if c in df_merged.columns]]
+        
+        # Create Excel writer
+        with pd.ExcelWriter(output_path, engine='openpyxl') as writer:
+            df_merged.to_excel(writer, sheet_name='Complete Schedule', index=False)
+            
+            worksheet = writer.sheets['Complete Schedule']
+            
+            # Auto-adjust column widths
+            for idx, col in enumerate(df_merged.columns):
+                max_length = max(
+                    df_merged[col].astype(str).apply(len).max(),
+                    len(col)
+                ) + 4
+                worksheet.column_dimensions[chr(65 + idx)].width = max_length
+            
+            # Apply diff highlighting (FALSE values in lightred)
+            if add_diff_column:
+                diff_col_idx = list(df_merged.columns).index('Diff') + 1  # +1 for 1-based
+                lightred_fill = PatternFill(start_color='FFCCCB', end_color='FFCCCB', fill_type='solid')
+                
+                for row_idx, row_data in enumerate(df_merged.itertuples(index=False), start=2):
+                    diff_value = getattr(row_data, 'Diff', None)
+                    if diff_value is False:
+                        worksheet.cell(row=row_idx, column=diff_col_idx).fill = lightred_fill
+            
+            # Apply standard highlight rules if provided
+            if highlight_rules:
+                self._apply_excel_diff_highlighting(worksheet, df_merged, highlight_rules, PatternFill)
+
+    def _apply_excel_diff_highlighting(self, worksheet, df: pd.DataFrame, 
+                                        highlight_rules: List[Dict], PatternFill) -> None:
+        """
+        Apply cell highlighting to a diff Excel worksheet based on rules.
+        
+        Similar to _apply_excel_highlighting but adapted for diff output (no index column).
+        
+        Args:
+            worksheet: The openpyxl worksheet object
+            df: The DataFrame that was written to the worksheet
+            highlight_rules: List of highlight rule dictionaries
+            PatternFill: The openpyxl PatternFill class
+        """
+        # Find column indices (+1 for 1-based, no index column in diff output)
+        type_col_idx = list(df.columns).index('Type') + 1
+        physician_col_idx = list(df.columns).index('Physician') + 1
+        
+        # Find Physician_Baseline column index if it exists
+        physician_baseline_col_idx = None
+        if 'Physician_Baseline' in df.columns:
+            physician_baseline_col_idx = list(df.columns).index('Physician_Baseline') + 1
+        
+        # Process each rule
+        for rule in highlight_rules:
+            color_name = rule.get('color', 'yellow')
+            hex_color = self.COLOR_MAP.get(color_name.lower(), color_name.upper())
+            hex_color = hex_color.lstrip('#')
+            
+            fill = PatternFill(start_color=hex_color, end_color=hex_color, fill_type='solid')
+            
+            # Iterate through data rows (start at row 2 to skip header)
+            for row_idx, row_data in enumerate(df.itertuples(index=False), start=2):
+                # Check physician match - highlight only the cell(s) that contain the matching physician
+                if 'physician' in rule:
+                    physician_name = rule['physician']
+                    # Check if Physician column matches (handle NaN/None values)
+                    physician_value = getattr(row_data, 'Physician', None)
+                    if physician_value is not None and pd.notna(physician_value) and physician_value == physician_name:
+                        worksheet.cell(row=row_idx, column=physician_col_idx).fill = fill
+                    # Check if Physician_Baseline column matches (independent check)
+                    if physician_baseline_col_idx is not None:
+                        physician_baseline_value = getattr(row_data, 'Physician_Baseline', None)
+                        if physician_baseline_value is not None and pd.notna(physician_baseline_value) and physician_baseline_value == physician_name:
+                            worksheet.cell(row=row_idx, column=physician_baseline_col_idx).fill = fill
+                
+                # Check type match - highlight only the Type cell
+                if 'type' in rule:
+                    if row_data.Type == rule['type']:
+                        worksheet.cell(row=row_idx, column=type_col_idx).fill = fill
+
     def export_to_ics(self, date_assignments: List[DateAssignment], output_path: str) -> None:
         """Export the schedule to an ICS file.
         

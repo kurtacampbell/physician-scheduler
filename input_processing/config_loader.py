@@ -61,6 +61,7 @@ class ConfigLoader:
         - name: Physician's name
         - blocked_dates: List of date ranges when physician is unavailable
         - carryover_dates: Count of assignments carried over from previous schedule
+        - night_allowed_days: List of weekday names when night calls are allowed (optional)
         - Any other attributes specified in config file
         
         Returns:
@@ -115,6 +116,23 @@ class ConfigLoader:
                 final_avail = data.get('final_availability', {})
                 if 'availability' in final_avail:
                     physician.prior_availability = final_avail['availability']
+            
+            # Handle night allowed days restriction
+            if 'night_allowed_days' in data:
+                night_allowed = data.get('night_allowed_days', None)
+                if night_allowed is not None:
+                    # Validate day names
+                    valid_days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+                    if isinstance(night_allowed, list):
+                        # Filter out invalid day names and comments
+                        valid_allowed = [day for day in night_allowed 
+                                       if isinstance(day, str) and day in valid_days and not day.startswith('_comment')]
+                        if valid_allowed:
+                            physician.night_allowed_days = valid_allowed
+                        else:
+                            print(f"Warning: No valid days found in night_allowed_days for {name}. Valid days are: {valid_days}")
+                    else:
+                        print(f"Warning: night_allowed_days for {name} must be a list. Ignoring.")
            
             physicians.append(physician)
         

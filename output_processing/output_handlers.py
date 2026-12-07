@@ -149,6 +149,41 @@ class NextPeriodConfigHandler(OutputHandler):
         print(f"Exported next period config to {output_path}")
 
 
+class AssignmentDiffHandler(OutputHandler):
+    """Handler for assignment diff output - compares current schedule to a baseline."""
+    
+    def handle(self, context: OutputContext, filename: str,
+               comparison_file: str = None, add_diff_column: bool = True,
+               highlight: List[Dict] = None, **kwargs) -> None:
+        """Export a diff between current schedule and a comparison file.
+        
+        Args:
+            context: OutputContext containing dates and config info
+            filename: Output filename (e.g., "2026_assignments_diff.xlsx")
+            comparison_file: Path to the baseline Excel file to compare against
+            add_diff_column: If True, add a column showing TRUE/FALSE for matches
+            highlight: Optional list of highlight rules (same as assignment_file)
+        """
+        from output_processing.schedule_exporter import ScheduleExporter
+        
+        if not comparison_file:
+            print("Warning: assignment_diff requires 'comparison_file' option. Skipping.")
+            return
+        
+        exporter = ScheduleExporter(context.config_dir, debug=context.debug)
+        output_path = self.get_output_path(context, filename)
+        comparison_path = self.get_output_path(context, comparison_file)
+        
+        exporter.export_to_excel_diff(
+            context.dates, 
+            output_path, 
+            comparison_path,
+            add_diff_column=add_diff_column,
+            highlight_rules=highlight
+        )
+        print(f"Exported diff to {output_path}")
+
+
 class OutputHandlerRegistry:
     """Registry that maps output type strings to handler classes.
     
@@ -163,6 +198,7 @@ class OutputHandlerRegistry:
             "json_export": JsonExportHandler,
             "calendar_export": CalendarExportHandler,
             "next_period_config": NextPeriodConfigHandler,
+            "assignment_diff": AssignmentDiffHandler,
         }
     
     def register(self, output_type: str, handler_class: Type[OutputHandler]) -> None:
